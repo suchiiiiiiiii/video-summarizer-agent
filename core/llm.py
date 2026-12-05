@@ -38,7 +38,7 @@ def get_llm(temperature: float = 0.0):
     if name == "groq":
         from langchain_groq import ChatGroq
 
-        return ChatGroq(model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+        return ChatGroq(model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
                         temperature=temperature, max_retries=2)
     if name == "ollama":
         from langchain_ollama import ChatOllama
@@ -46,3 +46,18 @@ def get_llm(temperature: float = 0.0):
         return ChatOllama(model=os.getenv("OLLAMA_MODEL", "llama3.1"), temperature=temperature,
                           base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"))
     raise RuntimeError(f"Unknown LLM_PROVIDER '{name}' (use mistral, gemini, groq or ollama)")
+
+
+def describe() -> str:
+    """Human-readable provider and model, for the UI status line."""
+    try:
+        name = provider()
+    except RuntimeError:
+        return "no language model configured"
+    model = {
+        "gemini": os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite"),
+        "mistral": os.getenv("MISTRAL_MODEL", "mistral-small-latest"),
+        "groq": os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
+        "ollama": os.getenv("OLLAMA_MODEL", "llama3.1"),
+    }.get(name, "?")
+    return f"{name.capitalize()} {model}"
