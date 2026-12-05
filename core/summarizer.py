@@ -1,16 +1,12 @@
-from langchain_mistralai import ChatMistralAI
+from core.llm import get_llm as _get_llm
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.runnables import RunnablePassthrough, RunnableLambda
-import os
 
 
 def get_llm():
-    return ChatMistralAI(
-        model=os.getenv("MISTRAL_MODEL", "mistral-small-latest"),
-        temperature=0.3,
-    )
+    return _get_llm(temperature=0.3)
 
 
 def split_transcript(transcript: str) -> list:

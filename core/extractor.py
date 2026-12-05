@@ -8,8 +8,9 @@ import logging
 import os
 
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_mistralai import ChatMistralAI
 from pydantic import BaseModel, Field
+
+from core.llm import get_llm
 
 log = logging.getLogger(__name__)
 MAX_CHARS = int(os.getenv("EXTRACT_MAX_CHARS", "120000"))
@@ -37,7 +38,7 @@ PROMPT = ChatPromptTemplate.from_messages([
 
 
 def extract_insights(timed_transcript: str) -> dict:
-    llm = ChatMistralAI(model=os.getenv("MISTRAL_MODEL", "mistral-small-latest"), temperature=0)
+    llm = get_llm(temperature=0)
     chain = PROMPT | llm.with_structured_output(Insights)
     try:
         result: Insights = chain.invoke({"transcript": timed_transcript[:MAX_CHARS]})

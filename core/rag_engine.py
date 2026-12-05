@@ -1,13 +1,12 @@
 """Grounded Q&A over one video with [mm:ss] citations."""
 from __future__ import annotations
 
-import os
 import re
 
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_mistralai import ChatMistralAI
 
+from core.llm import get_llm
 from core.transcriber import fmt_ts
 from core.vector_store import VideoIndex
 
@@ -24,9 +23,6 @@ PROMPT = ChatPromptTemplate.from_messages([
     ("human", "{question}"),
 ])
 
-
-def get_llm():
-    return ChatMistralAI(model=os.getenv("MISTRAL_MODEL", "mistral-small-latest"), temperature=0)
 
 
 def format_context(windows: list[dict]) -> str:

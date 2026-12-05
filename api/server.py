@@ -17,7 +17,11 @@ from pydantic import BaseModel, Field
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, PROJECT_ROOT)
 
+import logging  # noqa: E402
+
 from dotenv import load_dotenv  # noqa: E402
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
 
 load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
 

@@ -5,7 +5,9 @@ hinglish -> Sarvam speech-to-text-translate (25 s pieces, timestamp = piece star
 """
 from __future__ import annotations
 
+import logging
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 
@@ -19,7 +21,9 @@ WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
 SARVAM_URL = "https://api.sarvam.ai/speech-to-text-translate"
 SARVAM_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v2.5")
 
+log = logging.getLogger("signa.transcriber")
 _model = None
+_backend = None  # "faster-whisper" or "openai-whisper"
 
 
 @dataclass
@@ -49,17 +53,34 @@ def offset_segments(raw: list[dict], offset: float) -> list[Segment]:
 
 
 def _whisper():
-    global _model
+    """Prefer faster-whisper (CTranslate2, int8 on CPU); fall back to openai-whisper."""
+    global _model, _backend
     if _model is None:
-        import whisper
+        try:
+            from faster_whisper import WhisperModel
 
-        _model = whisper.load_model(WHISPER_MODEL)
+            device = os.getenv("WHISPER_DEVICE", "auto")
+            compute = os.getenv("WHISPER_COMPUTE_TYPE", "int8" if device in ("auto", "cpu") else "float16")
+            _model = WhisperModel(WHISPER_MODEL, device=device, compute_type=compute)
+            _backend = "faster-whisper"
+        except ImportError:
+            import whisper
+
+            _model = whisper.load_model(WHISPER_MODEL)
+            _backend = "openai-whisper"
+        log.info("Loaded %s model '%s'", _backend, WHISPER_MODEL)
     return _model
 
 
 def transcribe_chunk_whisper(chunk: AudioChunk) -> list[Segment]:
-    result = _whisper().transcribe(chunk.path, task="transcribe")
-    return offset_segments(result.get("segments", []), chunk.offset)
+    model = _whisper()
+    if _backend == "faster-whisper":
+        # vad_filter skips silence; beam_size=1 is greedy decoding, much faster on CPU
+        segs, _info = model.transcribe(chunk.path, beam_size=1, vad_filter=True)
+        raw = [{"start": s.start, "end": s.end, "text": s.text} for s in segs]
+    else:
+        raw = model.transcribe(chunk.path, task="transcribe", fp16=False).get("segments", [])
+    return offset_segments(raw, chunk.offset)
 
 
 def _send_to_sarvam(piece_path: str) -> str:
@@ -103,8 +124,11 @@ def transcribe_all(chunks: list[AudioChunk], language: str = "english") -> list[
         with ThreadPoolExecutor(max_workers=4) as pool:
             parts = list(pool.map(transcribe_chunk_sarvam, chunks))
     else:
-        # Local Whisper model is not thread-safe; keep it sequential.
-        parts = [transcribe_chunk_whisper(c) for c in chunks]
+        # One local model, chunks in order, with progress so long videos are not a black box.
+        parts, t0 = [], time.perf_counter()
+        for i, c in enumerate(chunks, 1):
+            parts.append(transcribe_chunk_whisper(c))
+            log.info("Transcribed chunk %d/%d (%.0fs elapsed)", i, len(chunks), time.perf_counter() - t0)
     return sorted((s for p in parts for s in p), key=lambda s: s.start)
 
 
