@@ -1,7 +1,9 @@
 """Pick the chat model from the environment so Signa is not tied to one provider.
 
-LLM_PROVIDER=mistral | gemini   (default: mistral if MISTRAL_API_KEY is set, else gemini)
-MISTRAL_MODEL / GEMINI_MODEL override the model names.
+LLM_PROVIDER=mistral | gemini | groq | ollama
+Default: the first provider whose key is set (MISTRAL_API_KEY, GOOGLE_API_KEY, GROQ_API_KEY).
+MISTRAL_MODEL / GEMINI_MODEL / GROQ_MODEL / OLLAMA_MODEL override the model names.
+Ollama runs locally (no key, no quota): install it, `ollama pull llama3.1`, set LLM_PROVIDER=ollama.
 """
 from __future__ import annotations
 
@@ -16,7 +18,9 @@ def provider() -> str:
         return "mistral"
     if os.getenv("GOOGLE_API_KEY"):
         return "gemini"
-    raise RuntimeError("Set MISTRAL_API_KEY or GOOGLE_API_KEY (or LLM_PROVIDER) in .env")
+    if os.getenv("GROQ_API_KEY"):
+        return "groq"
+    raise RuntimeError("Set an LLM key (MISTRAL_API_KEY, GOOGLE_API_KEY, GROQ_API_KEY) or LLM_PROVIDER=ollama in .env")
 
 
 def get_llm(temperature: float = 0.0):
@@ -31,4 +35,14 @@ def get_llm(temperature: float = 0.0):
 
         return ChatMistralAI(model=os.getenv("MISTRAL_MODEL", "mistral-small-latest"),
                              temperature=temperature, max_retries=2)
-    raise RuntimeError(f"Unknown LLM_PROVIDER '{name}' (use mistral or gemini)")
+    if name == "groq":
+        from langchain_groq import ChatGroq
+
+        return ChatGroq(model=os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile"),
+                        temperature=temperature, max_retries=2)
+    if name == "ollama":
+        from langchain_ollama import ChatOllama
+
+        return ChatOllama(model=os.getenv("OLLAMA_MODEL", "llama3.1"), temperature=temperature,
+                          base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"))
+    raise RuntimeError(f"Unknown LLM_PROVIDER '{name}' (use mistral, gemini, groq or ollama)")

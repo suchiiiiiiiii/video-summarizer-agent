@@ -47,3 +47,23 @@ def test_load_audio_16k_resamples_to_mono_float(tmp_path):
     assert audio.dtype.name == "float32"
     assert abs(len(audio) - 16000) <= 2
     assert 0.1 < abs(audio).max() <= 1.0
+
+
+def test_short_transcript_uses_one_llm_call(monkeypatch):
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
+    import core.summarizer as sm
+
+    fake = FakeListChatModel(responses=["## Summary\n- one call", "second call"])
+    monkeypatch.setattr(sm, "get_llm", lambda: fake)
+    assert sm.summarize("short transcript " * 50) == "## Summary\n- one call"
+    assert fake.i == 1  # exactly one response consumed
+
+
+def test_groq_and_ollama_are_selectable(monkeypatch):
+    for k in ("LLM_PROVIDER", "MISTRAL_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "x")
+    assert provider() == "groq"
+    monkeypatch.setenv("LLM_PROVIDER", "ollama")
+    assert provider() == "ollama"
