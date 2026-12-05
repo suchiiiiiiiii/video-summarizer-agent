@@ -505,6 +505,9 @@ body::before{
   font-size:13px;color:var(--rose);display:none;align-items:center;gap:10px;
 }
 .err-banner i{font-size:16px}
+.ts-chip{display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;
+  background:rgba(99,102,241,.14);color:#818cf8;text-decoration:none;font-family:ui-monospace,monospace;vertical-align:1px}
+a.ts-chip:hover{background:rgba(99,102,241,.28)}
 </style>
 </head>
 <body>
@@ -703,6 +706,33 @@ const API = '';   // same origin; change to 'http://localhost:8000' if needed
 let sessionId   = null;
 let lang        = 'english';
 let rawTranscript = '';
+let ytId = null;
+let segments = [];
+
+/* Escape untrusted text (model output, transcript, user input) before it touches innerHTML */
+function esc(t){
+  return String(t ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function tsToSeconds(ts){
+  return String(ts).split(':').map(Number).reduce((a,b)=>a*60+b,0);
+}
+function fmtTs(sec){
+  sec=Math.floor(sec); const h=Math.floor(sec/3600), m=Math.floor(sec%3600/60), s=sec%60;
+  const mm=String(m).padStart(2,'0'), ss=String(s).padStart(2,'0');
+  return h? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+/* A timestamp chip: links into the YouTube video when we have one */
+function tsChip(ts){
+  const label=esc(ts);
+  if(!/^\d{1,2}:\d{2}(:\d{2})?$/.test(ts)) return '';
+  if(ytId) return `<a class="ts-chip" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${encodeURIComponent(ytId)}&t=${tsToSeconds(ts)}s">${label}</a>`;
+  return `<span class="ts-chip">${label}</span>`;
+}
+/* Escape an answer, then turn [mm:ss] citations into chips */
+function linkCitations(text){
+  return esc(text).replace(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g,(_,ts)=>tsChip(ts));
+}
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
 const $  = id => document.getElementById(id);
@@ -926,10 +956,15 @@ function renderResults(d){
   $('r-lang').textContent=lang;
 
   /* Transcript */
-  rawTranscript=d.transcript||'';
+  ytId=d.youtube_id||null;
+  segments=d.segments||[];
+  rawTranscript=segments.length
+    ? segments.map(s=>`[${fmtTs(s.start)}] ${s.text}`).join('\n')
+    : (d.transcript||'');
   $('empty-transcript').style.display='none';
   $('result-transcript').style.display='block';
   $('tr-toolbar').style.display='flex';
+  $('tr-text').style.whiteSpace='pre-wrap';
   $('tr-text').textContent=rawTranscript;
   $('tr-wc').textContent=rawTranscript.split(/\s+/).filter(Boolean).length+' words';
 
@@ -952,7 +987,7 @@ function renderResults(d){
       ? `<ul class="ext-list">${items.map((item,i)=>`
           <li class="ext-item">
             <div class="ext-num ${s.cls}">${i+1}</div>
-            <span>${item}</span>
+            <span>${typeof item==='object' ? esc(item.text)+' '+tsChip(item.timestamp||'') : esc(item)}</span>
           </li>`).join('')}</ul>`
       : `<div style="padding:14px 18px;font-size:13px;color:var(--txt-hint);font-style:italic">None identified in this content</div>`;
     card.innerHTML=`
@@ -968,7 +1003,7 @@ function renderResults(d){
 
 /* Parse LLM output — handles arrays, numbered lists, bulleted strings, NONE */
 function parseList(val){
-  if(Array.isArray(val)) return val.filter(Boolean);
+  if(Array.isArray(val)) return val.filter(v=>v && (typeof v!=='object' || v.text));
   if(typeof val==='string'){
     const trimmed = val.trim();
     // LLM returned explicit NONE or "No X found" placeholder
@@ -1029,7 +1064,7 @@ async function sendMsg(){
   if(!q) return;
   ta.value=''; ta.style.height='auto';
 
-  appendMsg('you',q);
+  appendMsg('you',esc(q));
 
   const thinkBub=appendMsg('bot',`<div class="think-dots"><span></span><span></span><span></span></div>`);
   thinkBub.classList.add('thinking');
@@ -1046,7 +1081,7 @@ async function sendMsg(){
     const data=await res.json();
     if(!res.ok) throw new Error(data.detail||'Server error');
     thinkBub.classList.remove('thinking');
-    thinkBub.textContent=data.answer;
+    thinkBub.innerHTML=linkCitations(data.answer);
   }catch(err){
     thinkBub.classList.remove('thinking');
     thinkBub.textContent='Sorry, something went wrong. '+err.message;

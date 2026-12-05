@@ -1,77 +1,47 @@
-# Actionable items, decisions, questions
-from langchain_mistralai import ChatMistralAI
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.output_parsers import StrOutputParser
-from langchain_core.runnables import RunnablePassthrough, RunnableLambda
+"""One structured-output call for action items, decisions and open questions.
+
+Every item carries the timestamp where it was said, so the UI can link to it.
+"""
+from __future__ import annotations
+
+import logging
 import os
 
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_mistralai import ChatMistralAI
+from pydantic import BaseModel, Field
 
-def get_llm():
-    return ChatMistralAI(
-        model="mistral-small-latest",
-        mistral_api_key=os.getenv("MISTRAL_API_KEY"),
-        temperature=0.2,
-    )
-
-
-def build_chain(system_prompt: str):
-    llm = get_llm()
-    return (
-        RunnablePassthrough()
-        | RunnableLambda(lambda x: {"text": x})
-        | ChatPromptTemplate.from_messages(
-            [
-                ("system", system_prompt),
-                ("human", "{text}"),
-            ]
-        )
-        | llm
-        | StrOutputParser()
-    )
+log = logging.getLogger(__name__)
+MAX_CHARS = int(os.getenv("EXTRACT_MAX_CHARS", "120000"))
 
 
-def extract_action_items(transcript: str) -> str:
-    chain = build_chain(
-        "You are an expert content analyst. Analyze the following transcript carefully — "
-        "it may be a meeting, a YouTube video, a tutorial, a review, or any spoken content.\n\n"
-        "Extract ALL action items, tasks, recommendations, or things the speaker says "
-        "the audience/participants should DO. Include product recommendations, tips, "
-        "steps to follow, or any call-to-action.\n\n"
-        "Format your response as a numbered list ONLY, one item per line.\n"
-        "Example:\n"
-        "1. Try double cleansing before your skincare routine\n"
-        "2. Apply sunscreen as the last step in your morning routine\n\n"
-        "If truly none exist, return exactly: NONE"
-    )
-    return chain.invoke(transcript)
+class Item(BaseModel):
+    text: str = Field(description="The item, one short sentence")
+    timestamp: str = Field(description="mm:ss (or h:mm:ss) of the transcript line it comes from")
 
 
-def extract_key_decisions(transcript: str) -> str:
-    chain = build_chain(
-        "You are an expert content analyst. Analyze the following transcript carefully — "
-        "it may be a meeting, a YouTube video, a tutorial, a review, or any spoken content.\n\n"
-        "Extract ALL key decisions, conclusions, verdicts, rankings, winners, "
-        "or definitive statements made. Include product verdicts, comparisons resolved, "
-        "opinions stated as facts, or any clear conclusion reached.\n\n"
-        "Format your response as a numbered list ONLY, one item per line.\n"
-        "Example:\n"
-        "1. King Anoa Cleansing Oil ranked #1 in Korea for 7 years\n"
-        "2. Double cleansing is essential before foam cleansing\n\n"
-        "If truly none exist, return exactly: NONE"
-    )
-    return chain.invoke(transcript)
+class Insights(BaseModel):
+    action_items: list[Item] = Field(default_factory=list, description="Tasks, recommendations, calls to action")
+    key_decisions: list[Item] = Field(default_factory=list, description="Decisions, verdicts, conclusions")
+    open_questions: list[Item] = Field(default_factory=list, description="Unresolved questions or follow-ups")
 
 
-def extract_questions(transcript: str) -> str:
-    chain = build_chain(
-        "You are an expert content analyst. Analyze the following transcript carefully — "
-        "it may be a meeting, a YouTube video, a tutorial, a review, or any spoken content.\n\n"
-        "Extract ALL open questions, unresolved topics, things mentioned as needing "
-        "further research, audience questions raised, or topics left for follow-up.\n\n"
-        "Format your response as a numbered list ONLY, one item per line.\n"
-        "Example:\n"
-        "1. Which cleansing oil works best for sensitive skin?\n"
-        "2. Is fragrance-free always better for all skin types?\n\n"
-        "If truly none exist, return exactly: NONE"
-    )
-    return chain.invoke(transcript)
+PROMPT = ChatPromptTemplate.from_messages([
+    ("system",
+     "You analyse transcripts of any spoken content (meetings, tutorials, reviews, podcasts). "
+     "Each line starts with its timestamp. Extract action items, key decisions and open questions. "
+     "Use the timestamp of the line where each item is stated. Return empty lists when there are none. "
+     "Never invent items that are not in the transcript."),
+    ("human", "{transcript}"),
+])
+
+
+def extract_insights(timed_transcript: str) -> dict:
+    llm = ChatMistralAI(model=os.getenv("MISTRAL_MODEL", "mistral-small-latest"), temperature=0)
+    chain = PROMPT | llm.with_structured_output(Insights)
+    try:
+        result: Insights = chain.invoke({"transcript": timed_transcript[:MAX_CHARS]})
+        return result.model_dump()
+    except Exception as exc:  # keep the pipeline alive; surface an empty result
+        log.warning("structured extraction failed: %s", exc)
+        return Insights().model_dump()

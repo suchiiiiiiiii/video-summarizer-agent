@@ -8,8 +8,7 @@ import os
 
 def get_llm():
     return ChatMistralAI(
-        model="mistral-small-latest",
-        mistral_api_key=os.getenv("MISTRAL_API_KEY"),
+        model=os.getenv("MISTRAL_MODEL", "mistral-small-latest"),
         temperature=0.3,
     )
 
@@ -41,7 +40,10 @@ def summarize(transcript: str) -> str:
     map_chain = map_prompt | llm | StrOutputParser()
 
     chunks = split_transcript(transcript)
-    chunk_summaries = [map_chain.invoke({"text": chunk}) for chunk in chunks]
+    # Map step runs in parallel; each chunk is independent.
+    chunk_summaries = map_chain.batch(
+        [{"text": chunk} for chunk in chunks], config={"max_concurrency": 4}
+    )
     combined = "\n\n".join(chunk_summaries)
 
     # Step 2 — combine into a final structured summary

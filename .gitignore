@@ -54,3 +54,7 @@ temp/
 # Git
 .git/
 cookies.txt
+.env.*
+!.env.example
+cache/
+evals/results/
