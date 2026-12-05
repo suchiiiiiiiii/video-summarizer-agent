@@ -59,8 +59,10 @@ def _whisper():
         try:
             from faster_whisper import WhisperModel
 
-            device = os.getenv("WHISPER_DEVICE", "auto")
-            compute = os.getenv("WHISPER_COMPUTE_TYPE", "int8" if device in ("auto", "cpu") else "float16")
+            # CPU by default: "auto" picks CUDA when a GPU exists, which fails on machines
+            # without the CUDA/cuDNN libraries installed.
+            device = os.getenv("WHISPER_DEVICE", "cpu")
+            compute = os.getenv("WHISPER_COMPUTE_TYPE", "int8" if device == "cpu" else "float16")
             _model = WhisperModel(WHISPER_MODEL, device=device, compute_type=compute)
             _backend = "faster-whisper"
         except ImportError:
@@ -76,8 +78,16 @@ def transcribe_chunk_whisper(chunk: AudioChunk) -> list[Segment]:
     model = _whisper()
     if _backend == "faster-whisper":
         # vad_filter skips silence; beam_size=1 is greedy decoding, much faster on CPU
-        segs, _info = model.transcribe(chunk.path, beam_size=1, vad_filter=True)
-        raw = [{"start": s.start, "end": s.end, "text": s.text} for s in segs]
+        try:
+            segs, _info = model.transcribe(chunk.path, beam_size=1, vad_filter=True)
+            raw = [{"start": s.start, "end": s.end, "text": s.text} for s in segs]
+        except RuntimeError as exc:  # e.g. missing CUDA DLLs when WHISPER_DEVICE=cuda/auto
+            log.warning("faster-whisper failed (%s); retrying on CPU", exc)
+            from faster_whisper import WhisperModel
+
+            globals()["_model"] = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+            segs, _info = _model.transcribe(chunk.path, beam_size=1, vad_filter=True)
+            raw = [{"start": s.start, "end": s.end, "text": s.text} for s in segs]
     else:
         raw = model.transcribe(chunk.path, task="transcribe", fp16=False).get("segments", [])
     return offset_segments(raw, chunk.offset)

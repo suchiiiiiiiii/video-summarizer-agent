@@ -22,6 +22,9 @@ import logging  # noqa: E402
 from dotenv import load_dotenv  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s", datefmt="%H:%M:%S")
+for noisy in ("httpx", "huggingface_hub", "urllib3"):
+    logging.getLogger(noisy).setLevel(logging.WARNING)
+log = logging.getLogger("signa.api")
 
 load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
 
@@ -92,7 +95,8 @@ async def process(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(500, f"Pipeline error: {e}")
+        log.exception("Pipeline failed for %s", url or (file.filename if file else "?"))
+        raise HTTPException(500, f"Pipeline error: {type(e).__name__}: {e}")
     finally:
         if tmp_path and os.path.exists(tmp_path):
             os.remove(tmp_path)
@@ -117,7 +121,8 @@ async def ask(req: AskRequest, request: Request):
     try:
         return await asyncio.to_thread(ask_question, index, req.question)
     except Exception as e:
-        raise HTTPException(500, f"RAG error: {e}")
+        log.exception("Q&A failed")
+        raise HTTPException(500, f"RAG error: {type(e).__name__}: {e}")
 
 
 @app.get("/api/health")
