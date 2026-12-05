@@ -757,7 +757,7 @@ function toast(msg,type='ok'){
   const t=$('toast'); t.className='toast '+type+' show';
   $('toast-msg').textContent=msg;
   t.querySelector('i').className='ti '+(type==='ok'?'ti-check':'ti-alert-circle');
-  setTimeout(()=>t.className='toast',3000);
+  setTimeout(()=>t.className='toast', type==='err' ? 12000 : 3000);
 }
 
 /* ── Tabs ────────────────────────────────────────────────────────────────── */
@@ -867,6 +867,12 @@ async function runPipeline(){
   }catch(err){
     for(let i=0;i<5;i++) setStep(i,'error','Failed');
     setStatus('error');
+    /* Keep the real error visible instead of only a short toast */
+    const empty=$('empty-summary');
+    empty.style.display='';
+    empty.querySelector('h3').textContent='Processing failed';
+    empty.querySelector('p').textContent=err.message;
+    $('result-summary').style.display='none';
     toast('Error: '+err.message,'err');
     console.error(err);
   }finally{
