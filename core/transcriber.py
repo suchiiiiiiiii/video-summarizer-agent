@@ -52,6 +52,14 @@ def offset_segments(raw: list[dict], offset: float) -> list[Segment]:
     ]
 
 
+def load_audio_16k(path: str):
+    """Read audio with pydub and return 16 kHz mono float32 samples in [-1, 1]."""
+    import numpy as np
+
+    audio = AudioSegment.from_file(path).set_channels(1).set_frame_rate(16000).set_sample_width(2)
+    return np.frombuffer(audio.raw_data, dtype=np.int16).astype(np.float32) / 32768.0
+
+
 def _whisper():
     """Prefer faster-whisper (CTranslate2, int8 on CPU); fall back to openai-whisper."""
     global _model, _backend
@@ -78,15 +86,18 @@ def transcribe_chunk_whisper(chunk: AudioChunk) -> list[Segment]:
     model = _whisper()
     if _backend == "faster-whisper":
         # vad_filter skips silence; beam_size=1 is greedy decoding, much faster on CPU
+        # Pass decoded samples, not a path: faster-whisper's own file decoding goes through
+        # PyAV, whose API changes between versions break it.
+        audio = load_audio_16k(chunk.path)
         try:
-            segs, _info = model.transcribe(chunk.path, beam_size=1, vad_filter=True)
+            segs, _info = model.transcribe(audio, beam_size=1, vad_filter=True)
             raw = [{"start": s.start, "end": s.end, "text": s.text} for s in segs]
         except RuntimeError as exc:  # e.g. missing CUDA DLLs when WHISPER_DEVICE=cuda/auto
             log.warning("faster-whisper failed (%s); retrying on CPU", exc)
             from faster_whisper import WhisperModel
 
             globals()["_model"] = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
-            segs, _info = _model.transcribe(chunk.path, beam_size=1, vad_filter=True)
+            segs, _info = _model.transcribe(audio, beam_size=1, vad_filter=True)
             raw = [{"start": s.start, "end": s.end, "text": s.text} for s in segs]
     else:
         raw = model.transcribe(chunk.path, task="transcribe", fp16=False).get("segments", [])

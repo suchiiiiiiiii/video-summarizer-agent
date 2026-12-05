@@ -68,7 +68,8 @@ def convert_to_wav(input_path: str, workdir: str) -> str:
 
 
 def chunk_audio(wav_path: str, chunk_minutes: int = 5) -> list[AudioChunk]:
-    audio = AudioSegment.from_wav(wav_path)
+    # 16 kHz mono is what Whisper uses; it also makes chunks ~6x smaller than 48 kHz stereo
+    audio = AudioSegment.from_wav(wav_path).set_channels(1).set_frame_rate(16000)
     chunk_ms = chunk_minutes * 60 * 1000
     chunks = []
     for i, start in enumerate(range(0, len(audio), chunk_ms)):
