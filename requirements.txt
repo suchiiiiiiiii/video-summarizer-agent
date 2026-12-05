@@ -1,5 +1,5 @@
 # Audio / video acquisition
-yt-dlp>=2024.4.9
+yt-dlp[default]>=2025.11.12   # [default] adds the YouTube JS challenge solver; needs deno
 pydub>=0.25.1
 imageio-ffmpeg
 

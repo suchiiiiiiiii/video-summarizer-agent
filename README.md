@@ -33,7 +33,7 @@ flowchart LR
 
 ```bash
 cp .env.example .env              # MISTRAL_API_KEY (+ SARVAM_API_KEY for Hinglish)
-pip install -r requirements.txt   # ffmpeg must be installed
+pip install -r requirements.txt   # needs ffmpeg, and deno for YouTube downloads
 uvicorn api.server:app --reload   # http://localhost:8000
 python main.py                    # CLI
 pip install -r requirements-test.txt && pytest -q
